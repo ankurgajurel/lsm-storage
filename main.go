@@ -1,15 +1,15 @@
 package main
 
 import (
-	"bufio"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 )
 
 func main() {
+	repair()
+
 	if len(os.Args) == 2 && os.Args[1] == "dump" {
 		dump()
 		return
@@ -31,22 +31,11 @@ func main() {
 
 		value := os.Args[3]
 
-		f, err := os.OpenFile("data.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		err := writeEntry(1, key, value)
 
 		if err != nil {
 			fmt.Println(err)
-			return
 		}
-
-		var buf []byte
-		buf = append(buf, 1)
-		buf = binary.BigEndian.AppendUint32(buf, uint32(len(key)))
-		buf = binary.BigEndian.AppendUint32(buf, uint32(len(value)))
-		buf = append(buf, key...)
-		buf = append(buf, value...)
-		f.Write(buf)
-
-		f.Close()
 
 	} else if command == "get" {
 		found := false
@@ -59,17 +48,24 @@ func main() {
 			return
 		}
 
-		scanner := bufio.NewScanner(f)
-		for scanner.Scan() {
-			kind, rest, _ := strings.Cut(scanner.Text(), " ")
-			k, v, _ := strings.Cut(rest, "=")
+		for {
+			kind, k, v, err := readEntry(f)
 
-			if kind == "set" {
+			if err == io.EOF {
+				break
+			}
+
+			if err != nil {
+				fmt.Println(err)
+				return
+			}
+
+			if kind == 1 {
 				if k == key {
 					found = true
 					result = v
 				}
-			} else if kind == "del" && k == key {
+			} else if kind == 2 && k == key {
 				found = false
 			}
 		}
@@ -82,19 +78,95 @@ func main() {
 			fmt.Println("Result not found.")
 		}
 	} else if command == "del" {
-		f, err := os.OpenFile("data.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		err := writeEntry(2, key, "")
 
 		if err != nil {
 			fmt.Println(err)
-			return
 		}
 
-		f.WriteString("del " + key + "\n")
-
-		f.Close()
 	} else {
 		fmt.Println("Unknown command: ", command)
 	}
+}
+
+func writeEntry(kind byte, key string, value string) error {
+	f, err := os.OpenFile("data.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+
+	if err != nil {
+		return err
+	}
+
+	var buf []byte
+	buf = append(buf, kind)
+	buf = binary.BigEndian.AppendUint32(buf, uint32(len(key)))
+	buf = binary.BigEndian.AppendUint32(buf, uint32(len(value)))
+	buf = append(buf, key...)
+
+	buf = append(buf, value...)
+
+	_, err = f.Write(buf)
+
+	f.Close()
+
+	return err
+}
+
+func readEntry(f *os.File) (byte, string, string, error) {
+	header := make([]byte, 9)
+	_, err := io.ReadFull(f, header)
+
+	if err != nil {
+		return 0, "", "", err
+	}
+
+	kind := header[0]
+	keyLen := binary.BigEndian.Uint32(header[1:5])
+	valueLen := binary.BigEndian.Uint32(header[5:9])
+
+	keyBytes := make([]byte, keyLen)
+	_, err = io.ReadFull(f, keyBytes)
+	if err != nil {
+		return 0, "", "", err
+	}
+	key := string(keyBytes)
+
+	valueBytes := make([]byte, valueLen)
+	_, err = io.ReadFull(f, valueBytes)
+	if err != nil {
+		return 0, "", "", err
+	}
+	value := string(valueBytes)
+
+	return kind, key, value, nil
+}
+
+func repair() {
+	f, err := os.Open("data.log")
+
+	good := 0
+
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	defer f.Close()
+
+	for {
+		_, key, value, err := readEntry(f)
+
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			break
+		} else {
+			good = good + 9 + len(key) + len(value)
+		}
+	}
+
+	fmt.Println(good)
 }
 
 func dump() {
@@ -107,29 +179,17 @@ func dump() {
 
 	defer f.Close()
 	for {
-		header := make([]byte, 9)
-		_, err := io.ReadFull(f, header)
+		kind, key, value, err := readEntry(f)
 
 		if err == io.EOF {
 			break
 		}
+
 		if err != nil {
 			fmt.Println(err)
 			return
 		}
 
-		kind := header[0]
-		keyLen := binary.BigEndian.Uint32(header[1:5])
-		valueLen := binary.BigEndian.Uint32(header[5:9])
-
-		keyBytes := make([]byte, keyLen)
-		io.ReadFull(f, keyBytes)
-		key := string(keyBytes)
-
-		valueBytes := make([]byte, valueLen)
-		io.ReadFull(f, valueBytes)
-		value := string(valueBytes)
-
-		fmt.Println(kind, keyLen, valueLen, key, value)
+		fmt.Println(kind, key, value)
 	}
 }
