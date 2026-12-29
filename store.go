@@ -1,0 +1,95 @@
+package main
+
+import (
+	"encoding/binary"
+	"fmt"
+	"io"
+	"os"
+)
+
+func writeEntry(kind byte, key string, value string) error {
+	f, err := os.OpenFile("data.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+
+	if err != nil {
+		return err
+	}
+
+	var buf []byte
+	buf = append(buf, kind)
+	buf = binary.BigEndian.AppendUint32(buf, uint32(len(key)))
+	buf = binary.BigEndian.AppendUint32(buf, uint32(len(value)))
+	buf = append(buf, key...)
+
+	buf = append(buf, value...)
+
+	_, err = f.Write(buf)
+
+	f.Close()
+
+	return err
+}
+
+func readEntry(f *os.File) (byte, string, string, error) {
+	header := make([]byte, 9)
+	_, err := io.ReadFull(f, header)
+
+	if err != nil {
+		return 0, "", "", err
+	}
+
+	kind := header[0]
+	keyLen := binary.BigEndian.Uint32(header[1:5])
+	valueLen := binary.BigEndian.Uint32(header[5:9])
+
+	keyBytes := make([]byte, keyLen)
+	_, err = io.ReadFull(f, keyBytes)
+	if err != nil {
+		return 0, "", "", err
+	}
+	key := string(keyBytes)
+
+	valueBytes := make([]byte, valueLen)
+	_, err = io.ReadFull(f, valueBytes)
+	if err != nil {
+		return 0, "", "", err
+	}
+	value := string(valueBytes)
+
+	return kind, key, value, nil
+}
+
+func repair() {
+	f, err := os.Open("data.log")
+	if os.IsNotExist(err) {
+		return
+	}
+
+	good := 0
+
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	defer f.Close()
+
+	for {
+		_, key, value, err := readEntry(f)
+
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			break
+
+		}
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+
+		good = good + 9 + len(key) + len(value)
+	}
+
+	err = os.Truncate("data.log", int64(good))
+	if err != nil {
+		fmt.Println(err)
+	}
+}
