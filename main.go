@@ -21,7 +21,7 @@ func main() {
 			return
 		}
 
-		f.WriteString(key + "=" + value + "\n")
+		f.WriteString("set " + key + "=" + value + "\n")
 		f.Close()
 
 	} else if command == "get" {
@@ -37,13 +37,17 @@ func main() {
 
 		scanner := bufio.NewScanner(f)
 		for scanner.Scan() {
-			k, v, _ := strings.Cut(scanner.Text(), "=")
+			kind, rest, _ := strings.Cut(scanner.Text(), " ")
+			k, v, _ := strings.Cut(rest, "=")
 			
-			if k == key {
-				result = v
-				found = true
+			if kind == "set" {
+				if k == key {
+					found = true
+					result = v
+				}
+			} else if kind == "del" && k == key {
+				found = false
 			}
-
 		}
 
 		f.Close()
@@ -53,6 +57,16 @@ func main() {
 		} else {
 			fmt.Println("Result not found.")
 		}
+	} else if command == "del" {
+		f, err := os.OpenFile("data.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+
+		f.WriteString("del " + key + "\n")
+
+		f.Close()
 	}
 }
