@@ -1,34 +1,90 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 func main() {
 	repair()
 
-	if len(os.Args) == 2 && os.Args[1] == "dump" {
-		dump()
+	if len(os.Args) == 2 {
+		arg := os.Args[1]
+		if arg == "dump" {
+			dump()
+			return
+		}
+		if arg == "shell" {
+			shell()
+			return
+		}
+	}
+
+	run(os.Args[1:])
+}
+
+func dump() {
+	f, err := os.Open("data.log")
+
+	if err != nil {
+		fmt.Println(err)
 		return
 	}
 
-	if len(os.Args) < 3 {
+	defer f.Close()
+	for {
+		kind, key, value, err := readEntry(f)
+
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+
+		fmt.Println(kind, key, value)
+	}
+}
+
+func shell() {
+	scanner := bufio.NewScanner(os.Stdin)
+	fmt.Print("> ")
+
+	for scanner.Scan() {
+		line := scanner.Text()
+
+		if line == "exit" || line == "return" {
+			break
+		} else {
+			run(strings.SplitN(line, " ", 3))
+		}
+
+		fmt.Print("> ")
+
+	}
+}
+
+func run(args []string) {
+	if len(args) < 2 {
 		fmt.Println("usage: set <key> <value> | get <key> | del <key>")
 		return
 	}
 
-	key := os.Args[2]
-	command := os.Args[1]
+	key := args[1]
+	command := args[0]
 
 	if command == "set" {
-		if len(os.Args) < 4 {
+		if len(args) < 3 {
 			fmt.Println("usage: set <key> <value> | get <key> | del <key>")
 			return
 		}
 
-		value := os.Args[3]
+		value := args[2]
 
 		err := writeEntry(1, key, value)
 
@@ -86,29 +142,5 @@ func main() {
 	} else {
 		fmt.Println("Unknown command: ", command)
 	}
-}
 
-func dump() {
-	f, err := os.Open("data.log")
-
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-
-	defer f.Close()
-	for {
-		kind, key, value, err := readEntry(f)
-
-		if err == io.EOF {
-			break
-		}
-
-		if err != nil {
-			fmt.Println(err)
-			return
-		}
-
-		fmt.Println(kind, key, value)
-	}
 }
